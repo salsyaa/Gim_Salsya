@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GIM SALSYA - PERTEMUAN 2</title>
+
+    <style>
+
+        *{
+            margin:0;
+            padding:0;
+            box-sizing:border-box;
+        }
+
+        body{
+            background:#111111;
+            display:flex;
+            justify-content:center;
+            align-items:center;
+            height:100vh;
+            font-family:Arial, sans-serif;
+            overflow:hidden;
+        }
+
+        .game-container{
+            display:flex;
+            flex-direction:column;
+            align-items:center;
+            gap:15px;
+        }
+
+        .title{
+            color:white;
+            font-size:28px;
+            font-weight:bold;
+            letter-spacing:2px;
+        }
+
+        canvas{
+            border:3px solid #333;
+            border-radius:10px;
+            background:#0b0c10;
+            box-shadow:0 0 20px rgba(0,0,0,0.5);
+        }
+
+        .info{
+            color:#cccccc;
+            font-size:14px;
+            text-align:center;
+        }
+
+    </style>
+</head>
+
+<body>
+
+    <div class="game-container">
+
+        <div class="title">
+            CATCH GAME
+        </div>
+
+        <canvas id="c" width="480" height="520"></canvas>
+
+        <div class="info">
+            Gerakkan mouse atau tombol ← →
+        </div>
+
+    </div>
+
+<script>
+
+    var canvas = document.getElementById('c');
+    var ctx = canvas.getContext('2d');
+
+    var W = canvas.width;
+    var H = canvas.height;
+
+    var keys = {};
+    var lastTime = 0;
+
+    var gameState = 'splash';
+
+    var score = 0;
+
+    var highScore =
+    parseInt(localStorage.getItem('catchHS') || '0');
+
+    var lives = 3;
+
+    var items = [];
+    var texts = [];
+
+    var spawnTimer = 0;
+
+    var mouseX = W / 2;
+
+    var combo = 0;
+
+    var flashTimer = 0;
+    var flashColor = '';
+
+    var gameTime = 0;
+    var speedMultiplier = 1;
+
+    var basket = {
+
+        x: W/2 - 45,
+        y: H - 60,
+
+        w: 90,
+        h: 28,
+
+        speed: 300,
+
+        color: '#8B5CF6'
+    };
+
+    var audioCtx =
+    new(window.AudioContext ||
+    window.webkitAudioContext)();
+
+    function beep(freq,duration,type){
+
+        var osc =
+        audioCtx.createOscillator();
+
+        var gain =
+        audioCtx.createGain();
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.frequency.value = freq;
+
+        osc.type = type;
+
+        gain.gain.value = 0.08;
+
+        osc.start();
+
+        osc.stop(audioCtx.currentTime + duration);
+    }
+
+    function sfxCatch(){
+
+        beep(523,0.08,'sine');
+    }
+
+    function sfxBonus(){
+
+        beep(784,0.06,'sine');
+
+        setTimeout(function(){
+
+            beep(1046,0.1,'sine');
+
+        },60);
+    }
+
+    function sfxMiss(){
+
+        beep(180,0.2,'sawtooth');
+    }
+
+    function spawnItem(){
+
+        var r = Math.random();
+
+        var type,color,points;
+
+        if(r < 0.60){
+
+            type = 'good';
+            color = '#43e97b';
+            points = 10;
+        }
+
+        else if(r < 0.85){
+
+            type = 'bad';
+            color = '#ff6b6b';
+            points = 0;
+        }
+
+        else{
+
+            type = 'bonus';
+            color = '#ffd166';
+            points = 30;
+        }
+
+        items.push({
+
+            x:20 + Math.random()*(W-40),
+
+            y:-20,
+
+            r:18,
+
+            speed:130 + Math.random()*70,
+
+            type:type,
+            color:color,
+            points:points
+        });
+    }
+
+    function catchCheck(item){
+
+        return item.x + item.r > basket.x &&
+               item.x - item.r < basket.x + basket.w &&
+               item.y + item.r > basket.y &&
+               item.y - item.r < basket.y + basket.h;
+    }
+
+    function resetGame(){
+
+        score = 0;
+        lives = 3;
+
+        combo = 0;
+
+        gameTime = 0;
+
+        speedMultiplier = 1;
+
+        items = [];
+        texts = [];
+
+        gameState = 'playing';
+    }
+
+    function update(dt){
+
+        if(gameState !== 'playing') return;
+
+        gameTime += dt;
+
+        speedMultiplier =
+        1 + (gameTime / 20) * 0.05;
+
+        if(keys['ArrowLeft'] || keys['a']){
+
+            basket.x -= basket.speed * dt;
+        }
+
+        if(keys['ArrowRight'] || keys['d']){
+
+            basket.x += basket.speed * dt;
+        }
+
+        var targetX = mouseX - basket.w/2;
+
+        basket.x +=
+        (targetX - basket.x) *
+        Math.min(1, dt*10);
+
+        basket.x =
+        Math.max(
+            0,
+            Math.min(W-basket.w,basket.x)
+        );
+
+        spawnTimer += dt;
+
+        if(spawnTimer >= 1){
+
+            spawnTimer = 0;
+
+            spawnItem();
+        }
+
+        if(flashTimer > 0){
+
+            flashTimer -= dt;
+        }
+
+        for(var i=items.length-1;i>=0;i--){
+
+            items[i].y +=
+            items[i].speed *
+            speedMultiplier * dt;
+
+            if(catchCheck(items[i])){
+
+                if(items[i].type === 'bad'){
+
+                    lives--;
+
+                    combo = 0;
+
+                    flashTimer = 0.3;
+
+                    flashColor =
+                    'rgba(255,0,0,0.25)';
+
+                    sfxMiss();
+                }
+
+                else{
+
+                    combo++;
+
+                    var mult =
+                    1 + Math.floor(combo / 3);
+
+                    score +=
+                    items[i].points * mult;
+
+                    texts.push({
+
+                        x:items[i].x,
+                        y:items[i].y,
+
+                        text:'+' +
+                        (items[i].points * mult),
+
+                        life:1
+                    });
+
+                    if(items[i].type === 'bonus'){
+
+                        sfxBonus();
+                    }
+                    else{
+
+                        sfxCatch();
+                    }
+                }
+
+                items.splice(i,1);
+            }
+
+            else if(items[i].y > H + 30){
+
+                combo = 0;
+
+                items.splice(i,1);
+            }
+        }
+
+        for(var t=texts.length-1;t>=0;t--){
+
+            texts[t].y -= 40 * dt;
+
+            texts[t].life -= dt;
+
+            if(texts[t].life <= 0){
+
+                texts.splice(t,1);
+            }
+        }
+
+        if(lives <= 0){
+
+            gameState = 'gameover';
+
+            if(score > highScore){
+
+                highScore =
+                Math.floor(score);
+
+                localStorage.setItem(
+                    'catchHS',
+                    highScore
+                );
+            }
+        }
+    }
+
+    function render(){
+
+        ctx.clearRect(0,0,W,H);
+
+        ctx.fillStyle = '#0b0c10';
+        ctx.fillRect(0,0,W,H);
+
+        if(gameState === 'splash'){
+
+            ctx.fillStyle = '#ffffff';
+
+            ctx.font = 'bold 34px Arial';
+
+            ctx.textAlign = 'center';
+
+            ctx.fillText(
+                'CATCH GAME',
+                W/2,
+                180
+            );
+
+            ctx.font = '20px Arial';
+
+            ctx.fillText(
+                'Tekan ENTER untuk mulai',
+                W/2,
+                260
+            );
+
+            return;
+        }
+
+        for(var i=0;i<items.length;i++){
+
+            ctx.fillStyle =
+            items[i].color;
+
+            ctx.beginPath();
+
+            ctx.arc(
+                items[i].x,
+                items[i].y,
+                items[i].r,
+                0,
+                Math.PI * 2
+            );
+
+            ctx.fill();
+        }
+
+        ctx.fillStyle = basket.color;
+
+        ctx.fillRect(
+            basket.x,
+            basket.y,
+            basket.w,
+            basket.h
+        );
+
+        ctx.fillStyle = '#ffffff';
+
+        ctx.font = 'bold 16px Arial';
+
+        ctx.fillText(
+            'Skor: ' + score,
+            14,
+            30
+        );
+
+        ctx.fillText(
+            'Nyawa: ' + lives,
+            14,
+            55
+        );
+
+        ctx.fillText(
+            'High Score: ' + highScore,
+            14,
+            80
+        );
+
+        if(gameState === 'gameover'){
+
+            ctx.fillStyle =
+            'rgba(0,0,0,0.7)';
+
+            ctx.fillRect(0,0,W,H);
+
+            ctx.fillStyle = '#ffffff';
+
+            ctx.textAlign = 'center';
+
+            ctx.font = 'bold 36px Arial';
+
+            ctx.fillText(
+                'GAME OVER',
+                W/2,
+                220
+            );
+
+            ctx.font = '20px Arial';
+
+            ctx.fillText(
+                'Tekan R untuk restart',
+                W/2,
+                280
+            );
+        }
+    }
+
+    function loop(ts){
+
+        var dt =
+        Math.min(
+            (ts-lastTime)/1000,
+            0.05
+        );
+
+        lastTime = ts;
+
+        update(dt);
+
+        render();
+
+        requestAnimationFrame(loop);
+    }
+
+    document.addEventListener(
+    'keydown',
+    function(e){
+
+        keys[e.key] = true;
+
+        if(
+            gameState === 'splash' &&
+            (e.key === 'Enter' ||
+             e.key === ' ')
+        ){
+
+            resetGame();
+        }
+
+        if(
+            gameState === 'gameover' &&
+            (e.key === 'r' ||
+             e.key === 'R')
+        ){
+
+            resetGame();
+        }
+
+        e.preventDefault();
+    });
+
+    document.addEventListener(
+    'keyup',
+    function(e){
+
+        keys[e.key] = false;
+    });
+
+    canvas.addEventListener(
+    'mousemove',
+    function(e){
+
+        var rect =
+        canvas.getBoundingClientRect();
+
+        mouseX =
+        e.clientX - rect.left;
+    });
+
+    requestAnimationFrame(function(ts){
+
+        lastTime = ts;
+
+        requestAnimationFrame(loop);
+    });
+
+</script>
+
+</body>
+</html>
